@@ -1,0 +1,17 @@
+.tools/
+.dotnet/
+.nuget/
+.vs/
+.vscode/
+**/bin/
+**/obj/
+**/AppPackages/
+**/TestResults/
+*.user
+*.suo
+*.pfx
+*.log
+*.db*
+.env*
+artifacts/
+data/
