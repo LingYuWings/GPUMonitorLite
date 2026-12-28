@@ -1,84 +1,155 @@
 # GPUMonitorLite
 
-GPUMonitorLite 是面向 Windows 11 x64 的原生 GPU 桌面监控工具。目标是在一个轻量窗口内直观查看多张显卡的引擎利用率、专用显存与共享内存最近 60 秒的变化，按进程与显卡追踪 GPU 资源归属，并用 NVIDIA NVML 读数补充温度、功耗、核心/显存频率与驱动信息。解决方案与程序集沿用 `GPUMon` 短名。
+**English** | [简体中文](README.zh-CN.md)
 
-**状态**　已完成 M1（硬件探针与数据归属验证）、M2（采集核心与 26 项自动化测试）、M3（WinUI 3 + Win2D 多 GPU 性能页）与 M4（进程页、设置页与资源清理）。发布打包与 24 小时稳定性验收（M5）待完成。参见 [M1 验证报告](docs/M1-validation.md) 与 [需求规格](SPEC.md)。
+A lightweight, native Windows 11 desktop monitor for checking GPU engines, VRAM, shared memory, and NVIDIA hardware stats in one place.
 
-## 功能与设计
+If you have ever kept Task Manager open alongside `nvidia-smi` just to figure out which GPU is busy, whether an app is spilling into shared memory, and how hot the card is running—this tool puts all of that into a single WinUI 3 window. It is read-only, keeps everything in RAM, and does not ship background services, overlays, or telemetry.
 
-- **技术栈**：C# / .NET 10 实现采集核心与硬件接口，WinUI 3 / XAML + `CommunityToolkit.Mvvm` 构建桌面界面，Win2D 绘制实时折线与渐变填充曲线。
-- **数据来源**：Windows PDH 提供引擎与适配器/进程内存计数器，DXGI + D3DKMT 识别与过滤实体硬件适配器，CUDA Driver API + UUID 校验与 NVML 的一对一设备关联（禁止按枚举序号猜测）。
-- **性能页（多 GPU）**：采用 Windows 11 任务管理器布局，宽屏展示多卡侧栏缩略曲线、窄屏自动切换紧凑下拉选卡；2×2 引擎图优先展示计算、3D、复制、视频解码（按实机枚举动态补位，绝不虚构 CUDA 标签），下方展示专用显存与共享 GPU 内存 60 秒曲线及硬件/驱动详情；支持 0.5 秒 / 1 秒 / 4 秒更新速度、暂停与恢复留出时间缺口。
-- **进程页**：支持全部 GPU / 单卡筛选、按进程名或 PID 搜索、点击列头排序（`N/A` 始终排在真实零值之后）、双击或点击箭头展开查看各 Windows 引擎利用率明细与缺失原因说明；严格处理进程退出、PID 复用与受限访问。
-- **设置与边界**：支持跟随系统 / 浅色 / 深色主题切换（同步标题栏与 Win2D 图表）、窗口置顶、拓扑刷新与实时诊断状态查看。数据默认仅驻留本机内存，不落盘、不发送遥测、不开放端口，也不修改任何显卡频率、风扇或功耗参数。
+> **Project status:** The hardware collector, automated tests, Performance page, Processes page, and Settings page are all working. Packaging/installer work and 24-hour soak testing are still ahead. See [docs/M1-validation.md](docs/M1-validation.md) for the initial hardware validation notes.
 
-## 项目结构
+---
 
-- `src/GPUMon.Hardware`：纯 P/Invoke 硬件采集层（DXGI/D3DKMT、Windows PDH、NVML 会话与进程元数据读取）。
-- `src/GPUMon.Core`：不可变快照模型、多卡拓扑与离线/重枚举追踪、进程身份与 PID 复用追踪、60 秒单调时间窗口缓存、防重入后台采集服务及表现辅助逻辑。
-- `src/GPUMon.App`：WinUI 3 + Win2D 桌面应用（性能页、进程页、设置页、共享采集会话与异常退出清理）。
-- `tests/GPUMon.Core.Tests`：离线可重放核心自动化测试（覆盖多卡隔离、引擎聚合、空值与零值、PID 复用、单调窗口淘汰、暂停/恢复与防重入）。
-- `tools/GPUMon.Probe`：只读命令行硬件探针、终端实时看板（`--live`）、离线映射检查（`--check-mapping`）与 M1 CUDA 验证负载（`--cuda-workload`）。
-- `scripts/`：M1 实机负载验证（`verify-m1.ps1` / `summarize-m1.ps1`）与应用开销测量脚本（`measure-app.ps1`）。
+## 1. Before You Start
 
-## 开发准备
+You need:
 
-在 Windows 11 x64 上需要 Git、.NET 10 SDK（仅安装 Runtime 无法编译）以及 Windows 10/11 SDK（用于构建 WinUI 3 应用）。可用以下命令检查本机环境：
+- **Windows 11 (x64)**
+- **.NET 10 SDK** (the runtime alone is not enough to build)
+- **Windows 10/11 SDK** (needed by WinUI 3 / Windows App SDK)
+- **NVIDIA driver** (optional—only needed for temperature, power, clocks, and process SM readings; Intel/AMD GPUs still work through standard Windows counters)
 
-~~~powershell
-git --version
+If you want to double-check your machine first:
+
+```powershell
 dotnet --list-sdks
 Get-Counter -ListSet 'GPU Engine'
 nvidia-smi
-~~~
+```
 
-性能计数器名称可能随系统语言变化；本程序通过英文计数器路径（`PdhAddEnglishCounterW`）读取。最后一条仅用于 NVIDIA 显卡交叉核验。硬件验证阶段不依赖 CUDA Toolkit。
+You do **not** need the CUDA Toolkit to build or run the app.
 
-## 构建与运行桌面应用
+---
 
-在项目根目录使用 .NET 10 SDK 构建全方案并启动 WinUI 3 桌面应用：
+## 2. Building and Launching
 
-~~~powershell
+Clone the repo, build the solution, and launch the desktop executable:
+
+```powershell
 dotnet build GPUMon.slnx -c Release
 .\src\GPUMon.App\bin\x64\Release\net10.0-windows10.0.26100.0\win-x64\GPUMonitorLite.exe
-~~~
+```
 
-启动时追加 `--processes` 可直接进入进程页。
+Want to jump straight to the Processes tab on startup? Pass `--processes`:
 
-- **快捷键**：`Alt+1 / Alt+2 / Alt+3` 切换性能、进程与设置页；`Ctrl+P` 暂停/继续采样；`Ctrl+Tab` / `Ctrl+Shift+Tab` 切换显卡；`Ctrl+F` 聚焦进程搜索框；`F5` 重新枚举显示适配器；双击进程行展开/收起引擎明细。
+```powershell
+.\src\GPUMon.App\bin\x64\Release\net10.0-windows10.0.26100.0\win-x64\GPUMonitorLite.exe --processes
+```
 
-## 运行测试与命令行探针
+---
 
-~~~powershell
-# 运行 M2–M4 核心自动化测试（26 项）
+## 3. Using the App
+
+GPUMonitorLite has three pages in the left navigation rail: **Performance**, **Processes**, and **Settings**. All three read from the exact same sampling tick, so switching tabs never starts extra queries.
+
+### Performance Page
+
+Designed to feel familiar if you use Windows 11 Task Manager:
+
+- **Multi-GPU switching:** On wide windows, every hardware GPU appears in the left sidebar with a live 60-second sparkline, utilization, and dedicated VRAM. On narrow windows, the sidebar collapses into a compact dropdown at the top. Switching cards only changes what you are looking at—unselected GPUs keep recording their own 60-second history in the background.
+- **2 × 2 Engine Charts:** Each chart has a live dropdown populated from the engines Windows actually exposes on that card. By default the four slots prefer **Compute**, **3D**, **Copy**, and **Video Decode**, filling any missing slots with other real engines (like Video Encode). The app never fakes a "CUDA" label when the driver does not expose one.
+- **Memory Charts:** Dedicated GPU memory and Shared GPU memory sit directly below the engine charts, scaled to the card's reported capacity over the last 60 seconds.
+- **Hardware & Driver Details:** Expand the bottom panel to inspect LUID/node info, Windows compute utilization, and (when an NVIDIA card is uniquely verified via LUID + UUID) driver version, temperature (°C), power draw (W), core/memory clocks (MHz), NVML busy rates, and driver-reserved VRAM. Non-NVIDIA cards or cards that fail verification simply hide the NVIDIA block and tell you why—data is never borrowed from another GPU.
+- **Pause & Update Speed:** Pick **High (0.5 s)**, **Normal (1 s)**, or **Low (4 s)** from the toolbar. Pausing stops sampling completely; resuming leaves a visible gap in the graph rather than drawing a misleading straight line across the pause.
+
+### Processes Page
+
+Use this page when you want to know *who* is using the GPU:
+
+- **Filter and search:** Filter by **All GPUs** or a single adapter, and search by process name or PID.
+- **Sort:** Click any column header (or use the sort dropdown) to sort by GPU utilization, Compute, SM, Dedicated VRAM, Shared memory, PID, or Name. Real zeros (`0.0%`, `0 MiB`) always stay ahead of missing readings (`N/A`).
+- **Expand a row:** Click the arrow on the left—or just double-click a row—to see every Windows engine that process touched on that card, along with its start time, identity verification status, and explanations for any `N/A` cells.
+- **Multi-GPU & memory-only processes:** If one process uses two GPUs, you will see one row per GPU so nothing gets merged or hidden. Processes that only hold VRAM without active engine work still show up.
+
+### Settings Page
+
+- Switch between **System**, **Light**, and **Dark** themes (the title bar and Win2D graphs follow immediately).
+- Toggle **Always on top** when keeping an eye on a game, render, or training run.
+- Adjust update speed, pause/resume sampling, trigger a manual adapter re-enumeration, or check live PDH/NVML diagnostic notices.
+
+### Keyboard Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt + 1` / `Alt + 2` / `Alt + 3` | Switch between Performance, Processes, and Settings |
+| `Ctrl + P` | Pause or resume sampling |
+| `Ctrl + Tab` / `Ctrl + Shift + Tab` | Next / previous GPU |
+| `Ctrl + F` | Focus the process search box |
+| `F5` | Re-enumerate display adapters |
+| Double-click a process row | Expand or collapse per-engine details |
+
+---
+
+## 4. A Few Notes on Reading the Numbers
+
+Windows GPU metrics have a few quirks worth knowing up front so the numbers make sense:
+
+- **`N/A` vs `0`:** `0` means the counter reported an actual zero. `N/A` means the reading is unsupported, access-denied, or missing for that sample. The app never turns missing data into `0`.
+- **Why the Compute column may show `N/A` on NVIDIA cards:** On some modern NVIDIA drivers, CUDA kernels are scheduled under the Windows **3D** engine and no separate `Compute` or `CUDA` engine is exposed to PDH (we verified this on an RTX 4070 Ti SUPER in [docs/M1-validation.md](docs/M1-validation.md)). Rather than guessing or copying 3D into Compute, GPUMonitorLite leaves the Windows Compute column as `N/A` and puts NVIDIA's own per-process **SM** activity in its own column. Note that SM covers both graphics and compute work.
+- **Why process memory doesn't sum to total GPU memory:** Shared GPU buffers can be mapped by multiple processes at once. Card-level totals are read directly from Windows' adapter memory counters, never by adding up the process table.
+- **Restricted processes:** Some system or elevated processes block ordinary users from reading their name or start time. Their PID and GPU counters are still shown, with the name marked `N/A`.
+
+---
+
+## 5. Tests, CLI Probe & Overhead Measurement
+
+If you are hacking on the code or want a quick terminal check without opening the UI:
+
+```powershell
+# Run the offline core test suite (26 tests covering multi-GPU, PID reuse, gaps, and sorting)
 dotnet run --project tests/GPUMon.Core.Tests -c Release --no-build
 
-# 运行 M1 离线映射检查（10 项）
+# Run the offline adapter/counter mapping checks (10 checks)
 dotnet run --project tools/GPUMon.Probe -c Release --no-build -- --check-mapping
 
-# 终端实时看板（按 M 切换排序，←/→ 翻页，Tab 切卡，Q/Esc 退出）
+# Live terminal monitor (M: sort, Left/Right: page, Tab: switch GPU, Q/Esc: quit)
 dotnet run --project tools/GPUMon.Probe -c Release --no-build -- --live
 
-# 默认 NVML 采样（间隔约 1 秒输出两行 JSON）
+# Quick NVML JSON check (2 samples, 1 second apart)
 dotnet run --project tools/GPUMon.Probe -c Release --no-build
 
-# Windows PDH + NVML 联合采样 5 轮（可在次数后追加指定 PID）
+# Combined Windows PDH + NVML JSON trace (5 samples; optionally append a PID)
 dotnet run --project tools/GPUMon.Probe -c Release --no-build -- --windows 5
-~~~
+```
 
-- NVML 输出中 `UsedBytes`、`ReservedBytes` 与 `TotalBytes` 来自 `nvmlDeviceGetMemoryInfo_v2`（除以 `1048576` 换算为 MiB），旧驱动缺少 v2 接口时返回 `null`。`GpuPercent` 与 `MemoryIoPercent` 为 NVIDIA 忙碌时间比例，不能替代 Windows 各引擎利用率。
-- 实机 M1 验证可使用 PowerShell 7 运行 `./scripts/verify-m1.ps1`（需支持 `sm_75` PTX 的 NVIDIA 显卡与驱动），结果写入被 `.gitignore` 忽略的 `artifacts/` 目录。
+To measure how much CPU, GPU, and RAM the Release desktop app itself uses while running (PowerShell 7):
 
-## 测量应用开销
-
-打开 Release 版桌面应用，保持目标页面可见且采样间隔为 1 秒，使用 PowerShell 7 运行：
-
-~~~powershell
+```powershell
 .\scripts\measure-app.ps1 -WarmupSeconds 60 -Samples 300
-~~~
+```
 
-多个实例同时运行时追加 `-ProcessId <PID>`。CPU 百分比按逻辑处理器总数归一化，GPU 百分比取本进程每轮最忙引擎平均值，内存以 MiB 显示工作集与私有提交量。
+There is also an optional end-to-end CUDA load script (`./scripts/verify-m1.ps1`, requires an `sm_75+` NVIDIA GPU) that allocates 256 MiB VRAM + 64 MiB pinned memory, runs a brief arithmetic kernel, and writes traces to the gitignored `artifacts/` folder. Normal runs never launch any test workload.
 
-## 反馈问题
+---
 
-提交问题时请注明 Windows 版本、显卡型号、驱动版本、复现步骤与采样间隔，并请先移除日志中的用户名、进程路径和设备标识。
+## 6. Project Layout
+
+- `src/GPUMon.Hardware` — Pure P/Invoke wrappers for DXGI, D3DKMT, Windows PDH, NVML, and process metadata.
+- `src/GPUMon.Core` — Immutable snapshots, multi-GPU & PID-reuse trackers, 60-second monotonic history windows, non-reentrant sampler service, and formatting/query helpers.
+- `src/GPUMon.App` — WinUI 3 + Win2D desktop UI (Performance, Processes, Settings) backed by a single shared `MonitorSession`.
+- `tests/GPUMon.Core.Tests` — Deterministic replay tests using a fake clock and synthetic multi-GPU frames.
+- `tools/GPUMon.Probe` — Read-only CLI probe, terminal dashboard, mapping verifier, and M1 workload helper.
+- `scripts/` — PowerShell scripts for M1 verification and app overhead measurement.
+
+---
+
+## 7. Privacy & Safety
+
+- **Read-only:** Only queries standard Windows and NVIDIA telemetry APIs. It never touches clocks, voltages, fan curves, or power limits.
+- **Local and in-memory:** No files written to disk, no network ports opened, no telemetry sent anywhere.
+
+---
+
+## 8. Reporting Issues
+
+When opening an issue, please include your Windows build, GPU model(s), driver version, sampling interval, and steps to reproduce. Scrub usernames, local file paths, or device identifiers from any logs before posting.

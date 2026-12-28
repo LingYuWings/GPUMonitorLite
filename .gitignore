@@ -40,6 +40,9 @@ release/
 *.appxsym
 *.cer
 
+# Local specs & planning notes
+SPEC.md
+
 # Local diagnostics, logs & OS metadata
 artifacts/
 data/
