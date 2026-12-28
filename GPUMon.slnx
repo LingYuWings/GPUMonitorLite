@@ -1,4 +1,12 @@
 <Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
   <Project Path="src/GPUMon.Hardware/GPUMon.Hardware.csproj" />
+  <Project Path="src/GPUMon.Core/GPUMon.Core.csproj" />
+  <Project Path="src/GPUMon.App/GPUMon.App.csproj">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="tools/GPUMon.Probe/GPUMon.Probe.csproj" />
+  <Project Path="tests/GPUMon.Core.Tests/GPUMon.Core.Tests.csproj" />
 </Solution>

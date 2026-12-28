@@ -44,6 +44,8 @@
 
 计算引擎忙碌率不能表示理论算力达成率。显存读写活跃时间与容量占用分开显示。Windows 与 NVML 采样窗口可能不同。
 
+根据 [M1 实测](docs/M1-validation.md)，进程摘要按任务管理器口径取跨卡最忙引擎，每卡明细仍独立保留。驱动未暴露计算引擎时，该列显示 N/A。可用的进程级 NVIDIA SM（3D/计算）单列展示。软件渲染器及不支持渲染的间接显示设备不计入实体卡数量。
+
 ## 4. 实现约束
 
 - App 使用 WinUI 3、MVVM、CommunityToolkit.Mvvm 和 Win2D。Core 定义快照、聚合与时间窗口。Hardware 封装 PDH、DXGI 和 NVML。UI 只消费快照。

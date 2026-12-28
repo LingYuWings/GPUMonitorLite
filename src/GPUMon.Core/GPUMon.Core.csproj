@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../GPUMon.Hardware/GPUMon.Hardware.csproj" />
+  </ItemGroup>
+</Project>

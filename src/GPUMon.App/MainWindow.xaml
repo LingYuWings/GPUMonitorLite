@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="GPUMon.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="GPUMonitorLite">
+
+    <Grid x:Name="RootShell" ActualThemeChanged="OnRootActualThemeChanged">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="36" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Native Windows 11 extended title bar -->
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="14,0,140,0" Background="Transparent">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <FontIcon Glyph="&#xE9D9;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock
+                    Text="GPUMonitorLite"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    FontWeight="SemiBold"
+                    VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+
+        <NavigationView
+            x:Name="ShellNav"
+            Grid.Row="1"
+            PaneDisplayMode="LeftCompact"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="True"
+            IsPaneToggleButtonVisible="True"
+            OpenPaneLength="176"
+            CompactPaneLength="48"
+            SelectionChanged="OnNavSelectionChanged">
+            <NavigationView.KeyboardAccelerators>
+                <KeyboardAccelerator Key="Number1" Modifiers="Menu" Invoked="OnSelectPerformanceAccelerator" />
+                <KeyboardAccelerator Key="Number2" Modifiers="Menu" Invoked="OnSelectProcessesAccelerator" />
+                <KeyboardAccelerator Key="Number3" Modifiers="Menu" Invoked="OnSelectSettingsAccelerator" />
+            </NavigationView.KeyboardAccelerators>
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="PerformanceNavItem" Content="性能" Tag="performance" ToolTipService.ToolTip="GPU 性能页 (Alt+1)">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE9D9;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="ProcessesNavItem" Content="进程" Tag="processes" ToolTipService.ToolTip="GPU 进程页 (Alt+2)">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE71D;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+
+            <Grid x:Name="ContentHost" />
+        </NavigationView>
+    </Grid>
+</Window>

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/GPUMon.Core/GPUMon.Core.csproj" />
+    <ProjectReference Include="../../src/GPUMon.Hardware/GPUMon.Hardware.csproj" />
+  </ItemGroup>
+</Project>

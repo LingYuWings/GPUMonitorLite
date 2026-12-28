@@ -1,0 +1,492 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="GPUMon.App.Views.ProcessesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:core="using:GPUMon.Core"
+    xmlns:vm="using:GPUMon.App.ViewModels"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+
+    <Grid>
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="P" Modifiers="Control" Invoked="OnTogglePauseAccelerator" />
+            <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnFocusSearchAccelerator" />
+        </Grid.KeyboardAccelerators>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Top filter and search bar -->
+        <Border
+            Grid.Row="0"
+            Padding="16,10"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,0,0,1"
+            Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <Grid RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock
+                        Grid.Column="0"
+                        Text="进程"
+                        Style="{StaticResource SubtitleTextBlockStyle}"
+                        VerticalAlignment="Center" />
+
+                    <Border
+                        Grid.Column="1"
+                        Padding="8,3"
+                        CornerRadius="10"
+                        VerticalAlignment="Center"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Ellipse
+                                Width="7"
+                                Height="7"
+                                Fill="#10B981"
+                                Visibility="{x:Bind ViewModel.IsLiveRunning, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                            <Ellipse
+                                Width="7"
+                                Height="7"
+                                Fill="#F59E0B"
+                                Visibility="{x:Bind ViewModel.IsLiveRunning, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                            <TextBlock
+                                Text="{x:Bind ViewModel.StatusBadgeText, Mode=OneWay}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock
+                        Grid.Column="2"
+                        Text="{x:Bind ViewModel.SummaryText, Mode=OneWay}"
+                        Typography.NumeralAlignment="Tabular"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="NoWrap"
+                        TextTrimming="CharacterEllipsis"
+                        VerticalAlignment="Center" />
+
+                    <Button
+                        Grid.Column="3"
+                        Content="{x:Bind ViewModel.PauseButtonText, Mode=OneWay}"
+                        Command="{x:Bind ViewModel.TogglePauseCommand}"
+                        MinWidth="72"
+                        ToolTipService.ToolTip="暂停或继续采集 (Ctrl+P)" />
+                </Grid>
+
+                <Grid Grid.Row="1" ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*" MaxWidth="300" />
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <ComboBox
+                        HorizontalAlignment="Stretch"
+                        AutomationProperties.Name="按 GPU 筛选"
+                        ItemsSource="{x:Bind ViewModel.GpuFilters}"
+                        DisplayMemberPath="Label"
+                        SelectedItem="{x:Bind ViewModel.SelectedGpuFilter, Mode=TwoWay}" />
+
+                    <AutoSuggestBox
+                        x:Name="SearchBox"
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        QueryIcon="Find"
+                        PlaceholderText="搜索进程名或 PID (Ctrl+F)"
+                        AutomationProperties.Name="搜索进程"
+                        Text="{x:Bind ViewModel.SearchText, Mode=TwoWay}"
+                        TextChanged="OnSearchTextChanged" />
+
+                    <ComboBox
+                        Grid.Column="2"
+                        Width="128"
+                        AutomationProperties.Name="排序字段"
+                        ItemsSource="{x:Bind ViewModel.SortOptions}"
+                        SelectedIndex="{x:Bind ViewModel.SelectedSortIndex, Mode=TwoWay}" />
+
+                    <Button
+                        Grid.Column="3"
+                        Content="{x:Bind ViewModel.SortDirectionText, Mode=OneWay}"
+                        Command="{x:Bind ViewModel.ToggleSortDirectionCommand}"
+                        MinWidth="60"
+                        ToolTipService.ToolTip="切换升序或降序" />
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- Process table with sticky horizontal scroll viewport -->
+        <ScrollViewer
+            Grid.Row="1"
+            SizeChanged="OnTableViewportChanged"
+            HorizontalScrollMode="Auto"
+            HorizontalScrollBarVisibility="Auto"
+            VerticalScrollMode="Disabled"
+            VerticalScrollBarVisibility="Disabled"
+            HorizontalContentAlignment="Stretch"
+            VerticalContentAlignment="Stretch">
+            <Grid x:Name="Table" MinWidth="780">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Column Headers with active sort arrow -->
+                <Border
+                    Grid.Row="0"
+                    Padding="16,6"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="0,0,0,1"
+                    Background="{ThemeResource LayerFillColorAltBrush}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="28" />
+                            <ColumnDefinition Width="*" MinWidth="110" />
+                            <ColumnDefinition Width="62" />
+                            <ColumnDefinition Width="52" />
+                            <ColumnDefinition Width="92" />
+                            <ColumnDefinition Width="86" />
+                            <ColumnDefinition Width="68" />
+                            <ColumnDefinition Width="58" />
+                            <ColumnDefinition Width="96" />
+                            <ColumnDefinition Width="96" />
+                        </Grid.ColumnDefinitions>
+
+                        <HyperlinkButton
+                            Grid.Column="1"
+                            Padding="0"
+                            Content="{x:Bind ViewModel.NameHeader, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SortByColumnCommand}"
+                            CommandParameter="Name" />
+                        <HyperlinkButton
+                            Grid.Column="2"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            Content="{x:Bind ViewModel.PidHeader, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SortByColumnCommand}"
+                            CommandParameter="Pid" />
+                        <TextBlock
+                            Grid.Column="3"
+                            Text="GPU"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <HyperlinkButton
+                            Grid.Column="4"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            Content="{x:Bind ViewModel.GpuHeader, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SortByColumnCommand}"
+                            CommandParameter="Gpu" />
+                        <TextBlock
+                            Grid.Column="5"
+                            Text="最忙引擎"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <HyperlinkButton
+                            Grid.Column="6"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            Content="{x:Bind ViewModel.ComputeHeader, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SortByColumnCommand}"
+                            CommandParameter="Compute"
+                            ToolTipService.ToolTip="仅统计可识别的 Windows 计算引擎最高值，不用 3D 替代" />
+                        <HyperlinkButton
+                            Grid.Column="7"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            Content="{x:Bind ViewModel.SmHeader, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SortByColumnCommand}"
+                            CommandParameter="Sm"
+                            ToolTipService.ToolTip="NVIDIA 进程级 SM 活动（包含图形与计算）" />
+                        <HyperlinkButton
+                            Grid.Column="8"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            Content="{x:Bind ViewModel.DedicatedHeader, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SortByColumnCommand}"
+                            CommandParameter="Dedicated" />
+                        <HyperlinkButton
+                            Grid.Column="9"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            Content="{x:Bind ViewModel.SharedHeader, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SortByColumnCommand}"
+                            CommandParameter="Shared" />
+                    </Grid>
+                </Border>
+
+                <!-- Process list -->
+                <Grid Grid.Row="1">
+                    <ListView
+                        Padding="0"
+                        SelectionMode="None"
+                        IsItemClickEnabled="False"
+                        AutomationProperties.Name="GPU 进程列表"
+                        ItemsSource="{x:Bind ViewModel.Rows}">
+                        <ListView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <ItemsStackPanel CacheLength="1" />
+                            </ItemsPanelTemplate>
+                        </ListView.ItemsPanel>
+                        <ListView.ItemContainerTransitions>
+                            <TransitionCollection />
+                        </ListView.ItemContainerTransitions>
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Margin" Value="0" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ProcessRowItemViewModel">
+                                <Border
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="0,0,0,1"
+                                    Background="Transparent">
+                                    <StackPanel>
+                                        <!-- Summary Row (double-tap also expands/collapses) -->
+                                        <Grid
+                                            Padding="16,5"
+                                            ColumnSpacing="8"
+                                            Background="Transparent"
+                                            DoubleTapped="OnRowDoubleTapped">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="28" />
+                                                <ColumnDefinition Width="*" MinWidth="110" />
+                                                <ColumnDefinition Width="62" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="92" />
+                                                <ColumnDefinition Width="86" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="58" />
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="96" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <Button
+                                                Grid.Column="0"
+                                                Width="28"
+                                                Height="26"
+                                                Style="{StaticResource SubtleButtonStyle}"
+                                                Padding="0"
+                                                Content="{x:Bind ExpandGlyph, Mode=OneWay}"
+                                                Command="{x:Bind ToggleExpandCommand}"
+                                                AutomationProperties.Name="展开引擎详情"
+                                                ToolTipService.ToolTip="展开或收起各引擎占比与原因说明（也可双击行）" />
+
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                Text="{x:Bind ProcessName, Mode=OneWay}"
+                                                MaxLines="1"
+                                                ToolTipService.ToolTip="{x:Bind NameTooltip, Mode=OneWay}"
+                                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                VerticalAlignment="Center"
+                                                TextTrimming="CharacterEllipsis" />
+
+                                            <TextBlock
+                                                Grid.Column="2"
+                                                Text="{x:Bind PidText, Mode=OneWay}"
+                                                Typography.NumeralAlignment="Tabular"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                                            <TextBlock
+                                                Grid.Column="3"
+                                                Text="{x:Bind GpuLabel, Mode=OneWay}"
+                                                ToolTipService.ToolTip="{x:Bind GpuTooltip, Mode=OneWay}"
+                                                VerticalAlignment="Center" />
+
+                                            <TextBlock
+                                                Grid.Column="4"
+                                                Text="{x:Bind GpuUtilizationText, Mode=OneWay}"
+                                                Opacity="{x:Bind GpuUtilizationOpacity, Mode=OneWay}"
+                                                Typography.NumeralAlignment="Tabular"
+                                                ToolTipService.ToolTip="{x:Bind GpuUtilizationTooltip, Mode=OneWay}"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource BodyStrongTextBlockStyle}" />
+
+                                            <TextBlock
+                                                Grid.Column="5"
+                                                Text="{x:Bind BusiestEngineText, Mode=OneWay}"
+                                                MaxLines="1"
+                                                ToolTipService.ToolTip="{x:Bind BusiestEngineText, Mode=OneWay}"
+                                                VerticalAlignment="Center"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                TextTrimming="CharacterEllipsis" />
+
+                                            <TextBlock
+                                                Grid.Column="6"
+                                                Text="{x:Bind ComputeUtilizationText, Mode=OneWay}"
+                                                Opacity="{x:Bind ComputeOpacity, Mode=OneWay}"
+                                                Typography.NumeralAlignment="Tabular"
+                                                ToolTipService.ToolTip="{x:Bind ComputeTooltip, Mode=OneWay}"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center" />
+
+                                            <TextBlock
+                                                Grid.Column="7"
+                                                Text="{x:Bind NvidiaSmText, Mode=OneWay}"
+                                                Opacity="{x:Bind NvidiaSmOpacity, Mode=OneWay}"
+                                                Typography.NumeralAlignment="Tabular"
+                                                ToolTipService.ToolTip="{x:Bind NvidiaSmTooltip, Mode=OneWay}"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                                            <TextBlock
+                                                Grid.Column="8"
+                                                Text="{x:Bind DedicatedMemoryText, Mode=OneWay}"
+                                                Typography.NumeralAlignment="Tabular"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center" />
+
+                                            <TextBlock
+                                                Grid.Column="9"
+                                                Text="{x:Bind SharedMemoryText, Mode=OneWay}"
+                                                Typography.NumeralAlignment="Tabular"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+
+                                        <!-- Expandable Per-Engine Breakdown & Identity Details -->
+                                        <Border
+                                            x:Name="RowDetails"
+                                            x:Load="{x:Bind IsExpanded, Mode=OneWay}"
+                                            Padding="52,10,16,12"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="0,1,0,0"
+                                            Background="{ThemeResource LayerFillColorAltBrush}">
+                                            <StackPanel Spacing="8">
+                                                <TextBlock
+                                                    Text="{x:Bind IdentityDetailText, Mode=OneWay}"
+                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    TextWrapping="Wrap" />
+
+                                                <StackPanel
+                                                    Visibility="{x:Bind HasEngineBreakdown, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                    Spacing="4">
+                                                    <TextBlock
+                                                        Text="各 Windows 引擎利用率明细"
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                                    <ItemsRepeater ItemsSource="{x:Bind EngineBreakdown}">
+                                                        <ItemsRepeater.Layout>
+                                                            <UniformGridLayout
+                                                                MinItemWidth="204"
+                                                                MinItemHeight="26"
+                                                                MinColumnSpacing="10"
+                                                                MinRowSpacing="4"
+                                                                ItemsStretch="Fill" />
+                                                        </ItemsRepeater.Layout>
+                                                        <ItemsRepeater.ItemTemplate>
+                                                            <DataTemplate x:DataType="core:EngineBreakdownItem">
+                                                                <Border
+                                                                    CornerRadius="4"
+                                                                    Padding="8,3"
+                                                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                                    BorderThickness="1"
+                                                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                                                    <Grid ColumnSpacing="8">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <TextBlock
+                                                                            Grid.Column="0"
+                                                                            Text="{x:Bind DisplayName}"
+                                                                            MaxLines="1"
+                                                                            TextTrimming="CharacterEllipsis"
+                                                                            ToolTipService.ToolTip="{x:Bind Key}"
+                                                                            VerticalAlignment="Center"
+                                                                            Style="{StaticResource CaptionTextBlockStyle}" />
+                                                                        <TextBlock
+                                                                            Grid.Column="1"
+                                                                            Text="{x:Bind FormattedPercent}"
+                                                                            Typography.NumeralAlignment="Tabular"
+                                                                            HorizontalAlignment="Right"
+                                                                            VerticalAlignment="Center"
+                                                                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                                                    </Grid>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsRepeater.ItemTemplate>
+                                                    </ItemsRepeater>
+                                                </StackPanel>
+
+                                                <TextBlock
+                                                    Visibility="{x:Bind HasDiagnosticsNote, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                    Text="{x:Bind DiagnosticsNote, Mode=OneWay}"
+                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                    TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <!-- Empty state -->
+                    <TextBlock
+                        Visibility="{x:Bind ViewModel.HasNoRows, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                        Text="{x:Bind ViewModel.EmptyStateMessage, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        MaxWidth="520"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- Footer disclaimer -->
+        <Border
+            Grid.Row="2"
+            Padding="16,6"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    TextWrapping="NoWrap"
+                    MaxLines="1"
+                    Text="计算仅统计 Windows 计算引擎，SM 包含图形和计算；共享内存可能被多进程共同引用。双击行或点击左侧箭头可展开引擎明细。"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+                <TextBlock
+                    Grid.Column="1"
+                    Text="{x:Bind ViewModel.LastUpdatedText, Mode=OneWay}"
+                    Typography.NumeralAlignment="Tabular"
+                    HorizontalAlignment="Right"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            </Grid>
+        </Border>
+    </Grid>
+</Page>
