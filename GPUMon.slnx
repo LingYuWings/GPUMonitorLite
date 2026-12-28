@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/GPUMon.Hardware/GPUMon.Hardware.csproj" />
+  <Project Path="tools/GPUMon.Probe/GPUMon.Probe.csproj" />
+</Solution>
